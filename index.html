@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Multi Workspace</title>
+<style>
+:root{
+  --bg:#0e1116; --panel:#151a23; --panel2:#1a2030; --line:#252d3d;
+  --text:#e6e9f0; --muted:#8b95a8; --accent:#3b82f6; --danger:#ef4444;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
+  background:var(--bg); color:var(--text);
+  display:flex; flex-direction:column;
+  height:100dvh; overflow:hidden;
+}
+body.dragging{user-select:none; cursor:grabbing}
+
+/* ---------- top bar ---------- */
+.topbar{
+  display:flex; align-items:center; gap:8px; padding:7px 10px;
+  background:var(--panel); border-bottom:1px solid var(--line);
+  flex:0 0 auto; flex-wrap:wrap;
+}
+.brand{font-weight:700; font-size:13px; letter-spacing:.3px; white-space:nowrap}
+.tabs{display:flex; gap:6px; flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  padding:6px 12px; border-radius:8px; background:var(--panel2);
+  border:1px solid var(--line); color:var(--muted); font-size:12.5px;
+  cursor:pointer; white-space:nowrap; transition:.15s;
+}
+.tab:hover{color:var(--text); border-color:#33405a}
+.tab.active{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+.tab.add{padding:6px 10px; font-size:14px; line-height:1}
+
+/* ---------- buttons ---------- */
+.btn{
+  border:none; background:transparent; color:var(--muted); cursor:pointer;
+  width:26px; height:26px; border-radius:7px; display:grid; place-items:center;
+  font-size:13px; line-height:1; transition:.12s; flex:0 0 auto;
+}
+.btn:hover{background:#263043; color:var(--text)}
+.btn.danger:hover{background:#3a1d22; color:var(--danger)}
+
+/* ---------- workspace ---------- */
+.workspace{
+  position:relative; flex:1 1 auto; min-height:0;
+  display:flex; padding:8px; overflow:hidden;
+}
+.workspace > *{flex:1 1 0; min-width:0; min-height:0}
+
+.split{display:flex; min-width:0; min-height:0}
+.split.row{flex-direction:row}
+.split.col{flex-direction:column}
+.split > *{min-width:0; min-height:0}
+
+.resizer{flex:0 0 7px; position:relative; background:transparent}
+.resizer::after{
+  content:''; position:absolute; background:var(--line);
+  border-radius:3px; transition:background .15s;
+}
+.split.row > .resizer{cursor:col-resize}
+.split.col > .resizer{cursor:row-resize}
+.split.row > .resizer::after{top:0;bottom:0;left:50%;width:3px;transform:translateX(-50%)}
+.split.col > .resizer::after{left:0;right:0;top:50%;height:3px;transform:translateY(-50%)}
+.resizer:hover::after, .resizer.active::after{background:var(--accent)}
+
+/* ---------- pane ---------- */
+.pane{
+  display:flex; flex-direction:column; overflow:hidden;
+  background:var(--panel); border:1px solid var(--line);
+  border-radius:10px; min-width:0; min-height:0;
+}
+.pane.maximized{
+  position:absolute; inset:0; z-index:60;
+  box-shadow:0 0 0 2px var(--accent), 0 20px 60px rgba(0,0,0,.6);
+}
+.pane-head{
+  display:flex; align-items:center; gap:3px; padding:4px 5px;
+  background:var(--panel2); border-bottom:1px solid var(--line);
+  flex:0 0 auto; min-height:34px;
+}
+.widget-select{
+  flex:1 1 auto; min-width:0; max-width:150px;
+  background:#0f141d; color:var(--muted); border:1px solid var(--line);
+  border-radius:6px; font-size:11.5px; padding:3px 4px; outline:none;
+  cursor:pointer;
+}
+.widget-select:focus{border-color:var(--accent)}
+.pane-body{flex:1 1 auto; min-height:0; overflow:auto; position:relative}
+
+/* ---------- menus ---------- */
+.menu{
+  position:fixed; z-index:999; background:var(--panel2);
+  border:1px solid var(--line); border-radius:10px; padding:4px;
+  display:flex; flex-direction:column; gap:2px; min-width:170px;
+  box-shadow:0 12px 34px rgba(0,0,0,.55);
+}
+.menu button{
+  background:transparent; border:none; color:var(--text); text-align:left;
+  padding:8px 10px; border-radius:7px; font-size:13px; cursor:pointer;
+  white-space:nowrap; font-family:inherit;
+}
+.menu button:hover{background:#263043}
+
+/* ---------- widget common ---------- */
+.widget{display:flex; flex-direction:column; height:100%; min-height:0}
+.wbar{display:flex; gap:6px; padding:8px; flex:0 0 auto}
+.winput{
+  flex:1 1 auto; min-width:0; background:#0f141d; border:1px solid var(--line);
+  color:var(--text); padding:7px 9px; border-radius:8px; font-size:12.5px;
+  outline:none; font-family:inherit;
+}
+.winput:focus{border-color:var(--accent)}
+.winput.num{flex:0 0 62px; text-align:center}
+.wbtn{
+  background:var(--accent); border:none; color:#fff; padding:7px 12px;
+  border-radius:8px; font-size:12.5px; cursor:pointer; white-space:nowrap;
+  font-family:inherit; font-weight:600; transition:.12s;
+}
+.wbtn:hover{filter:brightness(1.12)}
+.wbtn.ghost{background:#1c2333; color:var(--muted); font-weight:500}
+.wbtn.ghost:hover{background:#263043; color:var(--text)}
+.wframe{flex:1 1 auto; min-height:0; display:flex; position:relative}
+.wframe iframe{width:100%; height:100%; border:0; display:block}
+.whint{
+  color:var(--muted); font-size:12px; padding:14px;
+  text-align:center; margin:auto; line-height:1.7;
+}
+
+/* ---------- empty ---------- */
+.empty{padding:14px; display:flex; flex-direction:column; gap:10px; height:100%}
+.empty-title{color:var(--muted); font-size:12.5px; text-align:center}
+.empty-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:8px}
+.empty-btn{
+  background:var(--panel2); border:1px solid var(--line); color:var(--text);
+  border-radius:10px; padding:12px 6px; font-size:12px; cursor:pointer;
+  font-family:inherit; transition:.15s; line-height:1.5;
+}
+.empty-btn:hover{border-color:var(--accent); background:#1f2940; transform:translateY(-1px)}
+
+/* ---------- clock ---------- */
+.clock{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:100%; gap:6px; padding:12px; text-align:center;
+}
+.clock-time{
+  font-size:2.4rem; font-weight:700; letter-spacing:1px;
+  font-variant-numeric:tabular-nums; color:#fff;
+  text-shadow:0 0 26px rgba(59,130,246,.45);
+}
+.clock-date{font-size:12.5px; color:var(--muted)}
+
+/* ---------- timer ---------- */
+.timer{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:100%; gap:12px; padding:12px;
+}
+.timer-display{
+  font-size:2.6rem; font-weight:700; font-variant-numeric:tabular-nums;
+  color:#fff; letter-spacing:1px; transition:.2s;
+}
+.timer-display.ring{color:var(--danger); animation:pulse .7s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.timer-inputs{display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center}
+
+/* ---------- calendar ---------- */
+.calendar{display:flex; flex-direction:column; height:100%; padding:8px; gap:6px}
+.cal-head{display:flex; align-items:center; justify-content:space-between; flex:0 0 auto}
+.cal-title{font-size:13px; font-weight:600}
+.cal-grid{
+  flex:1 1 auto; display:grid;
+  grid-template-columns:repeat(7,1fr); gap:2px; min-height:0;
+  grid-auto-rows:1fr;
+}
+.cal-dow{font-size:10.5px; color:var(--muted); text-align:center; padding:2px 0}
+.cal-cell{
+  display:grid; place-items:center; font-size:11.5px; border-radius:6px;
+  background:#0f141d; color:var(--text); min-height:20px;
+}
+.cal-cell.empty{background:transparent}
+.cal-cell.today{background:var(--accent); color:#fff; font-weight:700}
+
+/* ---------- weather ---------- */
+.weather-body{flex:1 1 auto; min-height:0; overflow:auto; padding:0 8px 8px}
+.w-current{
+  padding:10px; border-radius:10px; background:linear-gradient(135deg,#1e293b,#0f172a);
+  border:1px solid var(--line); margin-bottom:8px;
+}
+.w-place{font-size:12px; color:var(--muted); margin-bottom:4px}
+.w-temp{font-size:1.6rem; font-weight:700; color:#fff}
+.w-sub{font-size:11.5px; color:var(--muted); margin-top:4px}
+.w-hours{display:flex; flex-direction:column; gap:3px}
+.w-hour{
+  display:grid; grid-template-columns:52px 26px 1fr 44px;
+  align-items:center; gap:4px; padding:5px 8px;
+  background:#0f141d; border-radius:7px; font-size:11.5px;
+}
+.h-time{color:var(--muted); font-variant-numeric:tabular-nums}
+.h-icon{text-align:center; font-size:13px}
+.h-temp{font-weight:600}
+.h-rain{color:#60a5fa; text-align:right; font-size:11px}
+
+/* ---------- notes ---------- */
+.notes{
+  width:100%; height:100%; background:transparent; border:none; outline:none;
+  color:var(--text); padding:11px; font-size:13px; line-height:1.7;
+  resize:none; font-family:inherit;
+}
+.notes::placeholder{color:#4a5568}
+
+/* ---------- responsive ---------- */
+@media (max-width:760px){
+  .workspace{padding:5px}
+  .brand{font-size:12px}
+  .split.row{flex-direction:column}
+  .split.row > .resizer{cursor:row-resize}
+  .split.row > .resizer::after{
+    left:0; right:0; top:50%; height:3px; width:auto; transform:translateY(-50%);
+  }
+  .clock-time{font-size:1.9rem}
+  .timer-display{font-size:2rem}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">🧩 Workspace</div>
+  <div class="tabs" id="tabs"></div>
+  <button class="btn" id="menuBtn" title="ตัวเลือกพื้นที่ทำงาน">⋯</button>
+</header>
+
+<main class="workspace" id="workspace"></main>
+
+<script>
+/* =========================================================
+   Helpers
+========================================================= */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, txt) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (txt != null) e.textContent = txt;
+  return e;
+};
+const uid = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const STORAGE_KEY = 'multiworkspace.v1';
+const workspaceEl = $('#workspace');
+const tabsEl = $('#tabs');
+const nodeEls = new Map();   // node object -> DOM element
+
+/* =========================================================
+   App state
+========================================================= */
+let app = { workspaces: [], activeId: null };
+let saveTimer = null;
+
+function activeWorkspace() {
+  return app.workspaces.find(w => w.id === app.activeId) || app.workspaces[0];
+}
+
+function makeWorkspace(name) {
+  return { id: uid(), name, root: { id: uid(), type: 'leaf', widget: { type: 'none', config: {} } } };
+}
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        workspaces: app.workspaces, activeId: app.activeId
+      }));
+    } catch (e) { /* storage full / private mode */ }
+  }, 200);
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.workspaces) && data.workspaces.length) {
+        app.workspaces = data.workspaces;
+        app.activeId = data.activeId || app.workspaces[0].id;
+        return;
+      }
+    }
+  } catch (e) { /* ignore */ }
+  const ws = makeWorkspace('Work');
+  app.workspaces = [ws];
+  app.activeId = ws.id;
+}
+
+/* =========================================================
+   Tree helpers
+========================================================= */
+function findParent(node, id) {
+  if (node.type !== 'split') return null;
+  for (const c of node.children) {
+    if (c.id === id) return node;
+    const p = findParent(c, id);
+    if (p) return p;
+  }
+  return null;
+}
+
+/* =========================================================
+   Cleanup registry
+========================================================= */
+function addCleanup(elem, fn) {
+  (elem.__cleanups || (elem.__cleanups = [])).push(fn);
+}
+function runCleanups(elem) {
+  if (!elem || !elem.__cleanups) return;
+  elem.__cleanups.forEach(f => { try { f(); } catch (e) { } });
+  elem.__cleanups = [];
+}
+
+/* =========================================================
+   Rendering the split tree
+========================================================= */
+function buildNode(node) {
+  if (node.type === 'leaf') return buildPane(node);
+
+  const c = el('div', 'split ' + (node.dir === 'row' ? 'row' : 'col'));
+  const [a, b] = node.children;
+  const ea = buildNode(a);
+  const eb = buildNode(b);
+  ea.style.flex = `${node.ratio} 1 0`;
+  eb.style.flex = `${1 - node.ratio} 1 0`;
+
+  const r = el('div', 'resizer');
+  attachResizer(r, c, node, ea, eb);
+  c.append(ea, r, eb);
+  nodeEls.set(node, c);
+  return c;
+}
+
+function attachResizer(handle, container, node, ea, eb) {
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const rect = container.getBoundingClientRect();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('active');
+    document.body.classList.add('dragging');
+
+    const move = (ev) => {
+      // read actual direction (CSS media query may flip it)
+      const dir = getComputedStyle(container).flexDirection;
+      const raw = dir === 'row'
+        ? (ev.clientX - rect.left) / rect.width
+        : (ev.clientY - rect.top) / rect.height;
+      const ratio = Math.min(0.9, Math.max(0.1, raw));
+      node.ratio = ratio;
+      ea.style.flex = `${ratio} 1 0`;
+      eb.style.flex = `${1 - ratio} 1 0`;
+    };
+    const up = () => {
+      handle.classList.remove('active');
+      document.body.classList.remove('dragging');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      save();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+}
+
+function buildPane(node) {
+  if (!node.widget) node.widget = { type: 'none', config: {} };
+
+  const pane = el('div', 'pane');
+  const head = el('div', 'pane-head');
+
+  const sel = document.createElement('select');
+  sel.className = 'widget-select';
+  for (const [key, w] of Object.entries(WIDGETS)) {
+    const o = document.createElement('option');
+    o.value = key;
+    o.textContent = `${w.icon} ${w.label}`;
+    sel.append(o);
+  }
+  sel.value = node.widget.type in WIDGETS ? node.widget.type : 'none';
+  sel.addEventListener('change', () => {
+    node.widget = { type: sel.value, config: defaultConfig(sel.value) };
+    renderPaneBody(pane, node);
+    save();
+  });
+
+  const btnSplit = el('button', 'btn', '＋');
+  btnSplit.title = 'แบ่งหน้าจอ';
+  btnSplit.addEventListener('click', (e) => { e.stopPropagation(); openSplitMenu(btnSplit, node); });
+
+  const btnMax = el('button', 'btn', '⛶');
+  btnMax.title = 'เต็มจอ / ย่อ';
+  btnMax.addEventListener('click', () => pane.classList.toggle('maximized'));
+
+  const btnClose = el('button', 'btn danger', '✕');
+  btnClose.title = 'ลบช่องนี้';
+  btnClose.addEventListener('click', () => removeLeaf(node));
+
+  head.append(sel, btnSplit, btnMax, btnClose);
+  const body = el('div', 'pane-body');
+  pane.append(head, body);
+
+  renderPaneBody(pane, node);
+  nodeEls.set(node, pane);
+  return pane;
+}
+
+function renderPaneBody(pane, node) {
+  const body = pane.querySelector('.pane-body');
+  if (!body) return;
+  runCleanups(body);
+  body.innerHTML = '';
+  const w = WIDGETS[node.widget?.type] || WIDGETS.none;
+  w.render(body, node);
+}
+
+/* =========================================================
+   Split / remove / maximize
+========================================================= */
+function doSplit(node, dir) {
+  const oldEl = nodeEls.get(node);
+  if (!oldEl) return;
+
+  const oldWidget = node.widget;
+  const childA = { id: uid(), type: 'leaf', widget: oldWidget };
+  const childB = { id: uid(), type: 'leaf', widget: { type: 'none', config: {} } };
+
+  // mutate this node into a split node
+  node.type = 'split';
+  node.dir = dir;
+  node.ratio = 0.5;
+  node.children = [childA, childB];
+  delete node.widget;
+
+  const container = el('div', 'split ' + dir);
+  const newEl = buildPane(childB);
+
+  oldEl.style.flex = '0.5 1 0';
+  newEl.style.flex = '0.5 1 0';
+
+  const r = el('div', 'resizer');
+  attachResizer(r, container, node, oldEl, newEl);
+
+  container.append(oldEl, r, newEl);
+  oldEl.parentNode.replaceChild(container, oldEl);
+
+  nodeEls.set(node, container);
+  nodeEls.set(childA, oldEl);
+  save();
+}
+
+function removeLeaf(node) {
+  const ws = activeWorkspace();
+  const root = ws.root;
+  const paneEl = nodeEls.get(node);
+  if (!paneEl) return;
+
+  // only pane in workspace → just clear it
+  if (root === node) {
+    node.widget = { type: 'none', config: {} };
+    const sel = paneEl.querySelector('.widget-select');
+    if (sel) sel.value = 'none';
+    renderPaneBody(paneEl, node);
+    save();
+    return;
+  }
+
+  const parent = findParent(root, node.id);
+  if (!parent) return;
+  const idx = parent.children.indexOf(node);
+  const sibling = parent.children[1 - idx];
+
+  const parentEl = nodeEls.get(parent);
+  const siblingEl = nodeEls.get(sibling);
+  if (!parentEl || !siblingEl) return;
+  const grandEl = parentEl.parentNode;
+
+  runCleanups(paneEl.querySelector('.pane-body'));
+
+  siblingEl.style.flex = '1 1 0';
+  grandEl.replaceChild(siblingEl, parentEl);
+
+  if (parent === root) {
+    ws.root = sibling;
+  } else {
+    const gp = findParent(root, parent.id);
+    if (gp) gp.children[gp.children.indexOf(parent)] = sibling;
+  }
+
+  nodeEls.delete(node);
+  nodeEls.delete(parent);
+  save();
+}
+
+/* =========================================================
+   Menus
+========================================================= */
+function closeMenus() {
+  document.querySelectorAll('.menu').forEach(m => m.remove());
+}
+
+function openSplitMenu(anchor, node) {
+  closeMenus();
+  const r = anchor.getBoundingClientRect();
+  const menu = el('div', 'menu');
+
+  const b1 = el('button', null, '⟷  แบ่งซ้าย / ขวา');
+  const b2 = el('button', null, '⟰  แบ่งบน / ล่าง');
+  b1.onclick = () => { closeMenus(); doSplit(node, 'row'); };
+  b2.onclick = () => { closeMenus(); doSplit(node, 'col'); };
+  menu.append(b1, b2);
+
+  menu.style.top = (r.bottom + 4) + 'px';
+  menu.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 200)) + 'px';
+  document.body.append(menu);
+
+  setTimeout(() => document.addEventListener('click', closeMenus, { once: true }), 0);
+}
+
+function openWorkspaceMenu(anchor) {
+  closeMenus();
+  const ws = activeWorkspace();
+  const r = anchor.getBoundingClientRect();
+  const menu = el('div', 'menu');
+
+  const items = [
+    ['✏️  เปลี่ยนชื่อพื้นที่ทำงาน', () => {
+      const n = prompt('ชื่อพื้นที่ทำงาน', ws.name);
+      if (n && n.trim()) { ws.name = n.trim(); renderTabs(); save(); }
+    }],
+    ['🧹  รีเซ็ตหน้าจอ', () => {
+      if (!confirm('ล้างการแบ่งหน้าจอทั้งหมดในพื้นที่ทำงานนี้?')) return;
+      ws.root = { id: uid(), type: 'leaf', widget: { type: 'none', config: {} } };
+      renderAll();
+      save();
+    }],
+    ['🗑️  ลบพื้นที่ทำงานนี้', () => {
+      if (app.workspaces.length <= 1) { alert('ต้องมีอย่างน้อย 1 พื้นที่ทำงาน'); return; }
+      if (!confirm(`ลบ "${ws.name}" ?`)) return;
+      app.workspaces = app.workspaces.filter(w => w.id !== ws.id);
+      app.activeId = app.workspaces[0].id;
+      renderAll();
+      save();
+    }]
+  ];
+  for (const [label, fn] of items) {
+    const b = el('button', null, label);
+    b.onclick = () => { closeMenus(); fn(); };
+    menu.append(b);
+  }
+  menu.style.top = (r.bottom + 6) + 'px';
+  menu.style.right = Math.max(6, window.innerWidth - r.right) + 'px';
+  document.body.append(menu);
+
+  setTimeout(() => document.addEventListener('click', closeMenus, { once: true }), 0);
+}
+
+/* =========================================================
+   Workspace tabs
+========================================================= */
+function renderTabs() {
+  tabsEl.innerHTML = '';
+  for (const ws of app.workspaces) {
+    const t = el('button', 'tab' + (ws.id === app.activeId ? ' active' : ''), ws.name);
+    t.title = 'คลิกเพื่อสลับ · ดับเบิลคลิกเพื่อเปลี่ยนชื่อ';
+    t.onclick = () => { app.activeId = ws.id; renderAll(); save(); };
+    t.ondblclick = () => {
+      const n = prompt('ชื่อพื้นที่ทำงาน', ws.name);
+      if (n && n.trim()) { ws.name = n.trim(); renderTabs(); save(); }
+    };
+    tabsEl.append(t);
+  }
+  const add = el('button', 'tab add', '＋');
+  add.title = 'เพิ่มพื้นที่ทำงาน';
+  add.onclick = () => {
+    const n = prompt('ชื่อพื้นที่ทำงานใหม่', 'Workspace ' + (app.workspaces.length + 1));
+    if (!n || !n.trim()) return;
+    const ws = makeWorkspace(n.trim());
+    app.workspaces.push(ws);
+    app.activeId = ws.id;
+    renderAll();
+    save();
+  };
+  tabsEl.append(add);
+}
+
+function renderAll() {
+  const ws = activeWorkspace();
+  nodeEls.clear();
+  workspaceEl.innerHTML = '';
+  const rootEl = buildNode(ws.root);
+  rootEl.style.flex = '1 1 0';
+  workspaceEl.append(rootEl);
+  renderTabs();
+}
+
+/* =========================================================
+   Widget registry
+========================================================= */
+const WIDGETS = {
+  none:     { label: '— เลือกวิดเจ็ต —', icon: '✚',  render: renderEmpty },
+  youtube:  { label: 'YouTube',        icon: '▶️', render: renderYouTube },
+  live:     { label: 'Live',           icon: '🔴', render: renderLive },
+  weather:  { label: 'Weather',        icon: '🌤️', render: renderWeather },
+  clock:    { label: 'Clock',          icon: '🕐', render: renderClock },
+  timer:    { label: 'Timer',          icon: '⏱️', render: renderTimer },
+  calendar: { label: 'Calendar',       icon: '📅', render: renderCalendar },
+  website:  { label: 'Website',        icon: '🌐', render: renderWebsite },
+  notes:    { label: 'Notes',          icon: '📝', render: renderNotes }
+};
+
+function defaultConfig(type) {
+  switch (type) {
+    case 'weather': return { place: '' };
+    case 'notes':   return { text: '' };
+    case 'timer':   return { minutes: 5, seconds: 0 };
+    case 'youtube':
+    case 'live':
+    case 'website': return { url: '' };
+    default: return {};
+  }
+}
+
+/* =========================================================
+   Widget: Empty picker
+========================================================= */
+function renderEmpty(body, node) {
+  const wrap = el('div', 'empty');
+  wrap.append(el('div', 'empty-title', 'เลือกวิดเจ็ตที่จะแสดงในช่องนี้'));
+  const grid = el('div', 'empty-grid');
+
+  for (const [key, w] of Object.entries(WIDGETS)) {
+    if (key === 'none') continue;
+    const b = el('button', 'empty-btn', `${w.icon}\n${w.label}`);
+    b.style.whiteSpace = 'pre-line';
+    b.onclick = () => {
+      node.widget = { type: key, config: defaultConfig(key) };
+      const pane = body.closest('.pane');
+      const sel = pane.querySelector('.widget-select');
+      if (sel) sel.value = key;
+      renderPaneBody(pane, node);
+      save();
+    };
+    grid.append(b);
+  }
+  wrap.append(grid);
+  body.append(wrap);
+}
+
+/* =========================================================
+   Widget: YouTube
+========================================================= */
+function extractYTId(u) {
+  if (!u) return null;
+  u = u.trim();
+  if (/^[\w-]{11}$/.test(u)) return u;
+  try {
+    const url = new URL(u.startsWith('http') ? u : 'https://' + u);
+    if (url.hostname.includes('youtu.be')) {
+      return url.pathname.slice(1).split('/')[0] || null;
+    }
+    const v = url.searchParams.get('v');
+    if (v) return v;
+    const m = url.pathname.match(/\/(?:embed|shorts|live|v)\/([\w-]{11})/);
+    if (m) return m[1];
+  } catch (e) { /* ignore */ }
+  const m = u.match(/(?:v=|\/)([\w-]{11})(?:[&/]|$)/);
+  return m ? m[1] : null;
+}
+
+function renderYouTube(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { url: '' });
+  const wrap = el('div', 'widget');
+  const bar = el('div', 'wbar');
+  const input = document.createElement('input');
+  input.className = 'winput';
+  input.placeholder = 'วางลิงก์ YouTube หรือ Video ID';
+  input.value = cfg.url || '';
+  const go = el('button', 'wbtn', 'เล่น');
+  bar.append(input, go);
+
+  const frame = el('div', 'wframe');
+  wrap.append(bar, frame);
+  body.append(wrap);
+
+  function load() {
+    const raw = input.value.trim();
+    frame.innerHTML = '';
+    if (!raw) { frame.append(el('div', 'whint', 'วางลิงก์ YouTube แล้วกด “เล่น”')); return; }
+    const id = extractYTId(raw);
+    if (!id) { frame.append(el('div', 'whint', 'ไม่พบ Video ID จากลิงก์นี้')); return; }
+    const ifr = document.createElement('iframe');
+    ifr.src = `https://www.youtube.com/embed/${id}?rel=0`;
+    ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+    ifr.allowFullscreen = true;
+    frame.append(ifr);
+    cfg.url = raw;
+    save();
+  }
+  go.onclick = load;
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+
+  if (cfg.url) load();
+  else frame.append(el('div', 'whint', 'วางลิงก์ YouTube แล้วกด “เล่น”'));
+}
+
+/* =========================================================
+   Widget: Live
+========================================================= */
+function renderLive(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { url: '' });
+  const wrap = el('div', 'widget');
+  const bar = el('div', 'wbar');
+  const input = document.createElement('input');
+  input.className = 'winput';
+  input.placeholder = 'ลิงก์ไลฟ์ (YouTube Live / embed URL)';
+  input.value = cfg.url || '';
+  const go = el('button', 'wbtn', 'เปิด');
+  bar.append(input, go);
+
+  const frame = el('div', 'wframe');
+  wrap.append(bar, frame);
+  body.append(wrap);
+
+  function load() {
+    const raw = input.value.trim();
+    frame.innerHTML = '';
+    if (!raw) { frame.append(el('div', 'whint', 'วางลิงก์ไลฟ์ที่รองรับการฝัง (embed)')); return; }
+
+    let src = null;
+    const id = extractYTId(raw);
+    if (id) src = `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`;
+    else if (/^https?:\/\//i.test(raw)) src = raw;   // assume it's already an embeddable player URL
+
+    if (!src) { frame.append(el('div', 'whint', 'ลิงก์ไม่ถูกต้อง')); return; }
+
+    const ifr = document.createElement('iframe');
+    ifr.src = src;
+    ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+    ifr.allowFullscreen = true;
+    frame.append(ifr);
+    cfg.url = raw;
+    save();
+  }
+  go.onclick = load;
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+
+  if (cfg.url) load();
+  else frame.append(el('div', 'whint', 'รองรับ YouTube Live และ URL ของ player ที่ฝังได้'));
+}
+
+/* =========================================================
+   Widget: Weather (Open-Meteo — ไม่ต้องใช้ API key)
+========================================================= */
+const WMO = {
+  0: ['☀️', 'ท้องฟ้าแจ่มใส'],
+  1: ['🌤️', 'มีแดดบางส่วน'],
+  2: ['⛅', 'มีเมฆบางส่วน'],
+  3: ['☁️', 'มีเมฆมาก'],
+  45: ['🌫️', 'มีหมอก'], 48: ['🌫️', 'หมอกน้ำค้างแข็ง'],
+  51: ['🌦️', 'ฝนปรอยเบา'], 53: ['🌦️', 'ฝนปรอย'], 55: ['🌦️', 'ฝนปรอยหนัก'],
+  56: ['🌧️', 'ฝนเยือกแข็งเบา'], 57: ['🌧️', 'ฝนเยือกแข็งหนัก'],
+  61: ['🌧️', 'ฝนเบา'], 63: ['🌧️', 'ฝนปานกลาง'], 65: ['🌧️', 'ฝนหนัก'],
+  66: ['🌧️', 'ฝนเยือกแข็งเบา'], 67: ['🌧️', 'ฝนเยือกแข็งหนัก'],
+  71: ['🌨️', 'หิมะเบา'], 73: ['🌨️', 'หิมะปานกลาง'], 75: ['🌨️', 'หิมะหนัก'],
+  77: ['🌨️', 'เกล็ดหิมะ'],
+  80: ['🌦️', 'ฝนตกปรอย'], 81: ['🌧️', 'ฝนตก'], 82: ['⛈️', 'ฝนตกหนัก'],
+  85: ['🌨️', 'หิมะตกปรอย'], 86: ['🌨️', 'หิมะตกหนัก'],
+  95: ['⛈️', 'พายุฝนฟ้าคะนอง'],
+  96: ['⛈️', 'พายุฝนฟ้าคะนอง + ลูกเห็บ'],
+  99: ['⛈️', 'พายุฝนฟ้าคะนองรุนแรง']
+};
+
+function renderWeather(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { place: '' });
+  const wrap = el('div', 'widget weather');
+  const bar = el('div', 'wbar');
+  const input = document.createElement('input');
+  input.className = 'winput';
+  input.placeholder = 'ค้นหาสถานที่ เช่น Betong';
+  input.value = cfg.place || '';
+  const go = el('button', 'wbtn', 'ค้นหา');
+  bar.append(input, go);
+
+  const content = el('div', 'weather-body');
+  wrap.append(bar, content);
+  body.append(wrap);
+
+  async function search() {
+    const place = input.value.trim();
+    if (!place) return;
+    content.innerHTML = '<div class="whint">กำลังโหลด…</div>';
+    try {
+      const geoRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=th&format=json`
+      );
+      const geo = await geoRes.json();
+      if (!geo.results || !geo.results.length) throw new Error('ไม่พบสถานที่นี้');
+
+      const g = geo.results[0];
+      const fRes = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}` +
+        `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m` +
+        `&hourly=temperature_2m,weather_code,precipitation_probability` +
+        `&timezone=auto&forecast_days=2`
+      );
+      const f = await fRes.json();
+
+      cfg.place = place;
+      save();
+      paintWeather(content, g, f);
+    } catch (err) {
+      content.innerHTML = '';
+      content.append(el('div', 'whint', 'โหลดไม่สำเร็จ: ' + err.message));
+    }
+  }
+
+  go.onclick = search;
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+
+  if (cfg.place) search();
+  else content.append(el('div', 'whint', 'พิมพ์ชื่อสถานที่เพื่อดูพยากรณ์อากาศรายชั่วโมง'));
+}
+
+function paintWeather(container, g, f) {
+  container.innerHTML = '';
+  const cur = f.current || {};
+  const [icon, desc] = WMO[cur.weather_code] || ['🌡️', ''];
+  const placeName = [g.name, g.admin1, g.country].filter(Boolean).join(', ');
+
+  const head = el('div', 'w-current');
+  head.innerHTML =
+    `<div class="w-place">📍 ${esc(placeName)}</div>` +
+    `<div class="w-temp">${icon} ${Math.round(cur.temperature_2m)}°C</div>` +
+    `<div class="w-sub">${esc(desc)} · ชื้น ${cur.relative_humidity_2m}% · ลม ${cur.wind_speed_10m} กม./ชม.</div>`;
+  container.append(head);
+
+  if (!f.hourly || !f.hourly.time) return;
+
+  const times = f.hourly.time;
+  const now = new Date();
+  const nowHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours());
+
+  let start = times.findIndex(t => new Date(t) >= nowHour);
+  if (start < 0) start = 0;
+
+  const list = el('div', 'w-hours');
+  const end = Math.min(start + 24, times.length);
+  for (let i = start; i < end; i++) {
+    const t = new Date(times[i]);
+    const [ic] = WMO[f.hourly.weather_code[i]] || ['🌡️'];
+    const rain = f.hourly.precipitation_probability
+      ? (f.hourly.precipitation_probability[i] ?? 0) : 0;
+    const row = el('div', 'w-hour');
+    row.innerHTML =
+      `<span class="h-time">${String(t.getHours()).padStart(2, '0')}:00</span>` +
+      `<span class="h-icon">${ic}</span>` +
+      `<span class="h-temp">${Math.round(f.hourly.temperature_2m[i])}°</span>` +
+      `<span class="h-rain">${rain}%</span>`;
+    list.append(row);
+  }
+  container.append(list);
+}
+
+/* =========================================================
+   Widget: Clock
+========================================================= */
+function renderClock(body, node) {
+  const wrap = el('div', 'clock');
+  const timeEl = el('div', 'clock-time');
+  const dateEl = el('div', 'clock-date');
+  wrap.append(timeEl, dateEl);
+  body.append(wrap);
+
+  const tick = () => {
+    const now = new Date();
+    timeEl.textContent = now.toLocaleTimeString('th-TH', { hour12: false });
+    dateEl.textContent = now.toLocaleDateString('th-TH', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    });
+  };
+  tick();
+  const iv = setInterval(tick, 1000);
+  addCleanup(body, () => clearInterval(iv));
+}
+
+/* =========================================================
+   Widget: Timer
+========================================================= */
+function renderTimer(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { minutes: 5, seconds: 0 });
+
+  const wrap = el('div', 'timer');
+  const disp = el('div', 'timer-display');
+  const inputs = el('div', 'timer-inputs');
+
+  const mIn = document.createElement('input');
+  mIn.type = 'number'; mIn.min = 0; mIn.max = 999;
+  mIn.className = 'winput num'; mIn.value = cfg.minutes ?? 5;
+
+  const colon = el('span', null, ':');
+  colon.style.color = 'var(--muted)';
+
+  const sIn = document.createElement('input');
+  sIn.type = 'number'; sIn.min = 0; sIn.max = 59;
+  sIn.className = 'winput num'; sIn.value = cfg.seconds ?? 0;
+
+  const setBtn = el('button', 'wbtn ghost', 'ตั้งเวลา');
+  inputs.append(mIn, colon, sIn, setBtn);
+
+  const actions = el('div', 'timer-inputs');
+  const startBtn = el('button', 'wbtn', 'เริ่ม');
+  const resetBtn = el('button', 'wbtn ghost', 'รีเซ็ต');
+  actions.append(startBtn, resetBtn);
+
+  wrap.append(disp, inputs, actions);
+  body.append(wrap);
+
+  let total = (cfg.minutes || 0) * 60 + (cfg.seconds || 0);
+  let remaining = total;
+  let running = false;
+  let endAt = 0;
+  let iv = null;
+
+  const fmt = s => {
+    const m = Math.floor(s / 60), ss = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  };
+  const paint = () => { disp.textContent = fmt(Math.max(0, remaining)); };
+
+  function stop() {
+    running = false;
+    if (iv) { clearInterval(iv); iv = null; }
+    startBtn.textContent = 'เริ่ม';
+  }
+  function tick() {
+    remaining = Math.max(0, Math.round((endAt - Date.now()) / 1000));
+    paint();
+    if (remaining <= 0) {
+      stop();
+      disp.classList.add('ring');
+    }
+  }
+
+  startBtn.onclick = () => {
+    if (running) { stop(); return; }
+    if (remaining <= 0) remaining = total;
+    if (remaining <= 0) return;
+    disp.classList.remove('ring');
+    endAt = Date.now() + remaining * 1000;
+    running = true;
+    startBtn.textContent = 'หยุด';
+    iv = setInterval(tick, 250);
+  };
+
+  resetBtn.onclick = () => {
+    stop();
+    disp.classList.remove('ring');
+    remaining = total;
+    paint();
+  };
+
+  setBtn.onclick = () => {
+    cfg.minutes = Math.max(0, parseInt(mIn.value || 0, 10) || 0);
+    cfg.seconds = Math.max(0, Math.min(59, parseInt(sIn.value || 0, 10) || 0));
+    mIn.value = cfg.minutes;
+    sIn.value = cfg.seconds;
+    total = cfg.minutes * 60 + cfg.seconds;
+    stop();
+    disp.classList.remove('ring');
+    remaining = total;
+    paint();
+    save();
+  };
+
+  paint();
+  addCleanup(body, () => clearInterval(iv));
+}
+
+/* =========================================================
+   Widget: Calendar
+========================================================= */
+function renderCalendar(body, node) {
+  const wrap = el('div', 'calendar');
+  const head = el('div', 'cal-head');
+  const prev = el('button', 'btn', '‹');
+  const title = el('div', 'cal-title');
+  const next = el('button', 'btn', '›');
+  head.append(prev, title, next);
+
+  const grid = el('div', 'cal-grid');
+  wrap.append(head, grid);
+  body.append(wrap);
+
+  const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+  let cursor = new Date();
+  cursor = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+
+  function paint() {
+    const y = cursor.getFullYear();
+    const m = cursor.getMonth();
+    const monthName = cursor.toLocaleDateString('th-TH', { month: 'long' });
+    title.textContent = `${monthName} ${y + 543}`;
+
+    grid.innerHTML = '';
+    for (const d of DOW) grid.append(el('div', 'cal-dow', d));
+
+    const firstDay = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const today = new Date();
+    const isThisMonth = today.getFullYear() === y && today.getMonth() === m;
+
+    for (let i = 0; i < firstDay; i++) grid.append(el('div', 'cal-cell empty'));
+    for (let d = 1; d <= daysInMonth; d++) {
+      const c = el('div', 'cal-cell', String(d));
+      if (isThisMonth && today.getDate() === d) c.classList.add('today');
+      grid.append(c);
+    }
+  }
+
+  prev.onclick = () => {
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1);
+    paint();
+  };
+  next.onclick = () => {
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    paint();
+  };
+  paint();
+}
+
+/* =========================================================
+   Widget: Website
+========================================================= */
+function renderWebsite(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { url: '' });
+  const wrap = el('div', 'widget');
+  const bar = el('div', 'wbar');
+  const input = document.createElement('input');
+  input.className = 'winput';
+  input.placeholder = 'https://example.com';
+  input.value = cfg.url || '';
+  const go = el('button', 'wbtn', 'เปิด');
+  const openTab = el('button', 'wbtn ghost', '↗');
+  openTab.title = 'เปิดในแท็บใหม่';
+  bar.append(input, go, openTab);
+
+  const frame = el('div', 'wframe');
+  wrap.append(bar, frame);
+  body.append(wrap);
+
+  let currentUrl = '';
+
+  function load() {
+    let url = input.value.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    currentUrl = url;
+
+    frame.innerHTML = '';
+    const ifr = document.createElement('iframe');
+    ifr.src = url;
+    ifr.referrerPolicy = 'no-referrer';
+    ifr.allow = 'fullscreen; autoplay; clipboard-write';
+    frame.append(ifr);
+
+    cfg.url = url;
+    save();
+  }
+
+  go.onclick = load;
+  openTab.onclick = () => {
+    if (!currentUrl) { load(); return; }
+    window.open(currentUrl, '_blank', 'noopener');
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+
+  if (cfg.url) {
+    input.value = cfg.url;
+    load();
+  } else {
+    frame.append(el('div', 'whint',
+      'ใส่ URL ของเว็บไซต์ที่ต้องการแสดงในช่องนี้\n(บางเว็บไม่อนุญาตให้ฝัง — ใช้ปุ่ม ↗ เปิดแท็บใหม่แทน)'));
+  }
+}
+
+/* =========================================================
+   Widget: Notes
+========================================================= */
+function renderNotes(body, node) {
+  const cfg = node.widget.config || (node.widget.config = { text: '' });
+  const ta = document.createElement('textarea');
+  ta.className = 'notes';
+  ta.placeholder = 'จดบันทึก…';
+  ta.value = cfg.text || '';
+
+  let t = null;
+  ta.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(() => { cfg.text = ta.value; save(); }, 300);
+  });
+  addCleanup(body, () => clearTimeout(t));
+
+  body.append(ta);
+}
+
+/* =========================================================
+   Global events & boot
+========================================================= */
+$('#menuBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openWorkspaceMenu($('#menuBtn'));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.pane.maximized').forEach(p => p.classList.remove('maximized'));
+    closeMenus();
+  }
+});
+
+window.addEventListener('resize', closeMenus);
+
+load();
+renderAll();
+</script>
+</body>
+</html>
